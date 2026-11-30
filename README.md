@@ -14,7 +14,10 @@
 5. [Quinta clase: Comunicación UART, SPI y características del ESP32](#5-quinta-clase-comunicación-uart-spi-y-características-del-esp32)
 6. [Sexta clase: Temporizadores de hardware en el ESP32](#6-sexta-clase-temporizadores-de-hardware-en-el-esp32)
 7. [Séptima clase: Sondeo e interrupciones](#7-séptima-clase-sondeo-e-interrupciones)
-8. [Declaración de uso de inteligencia artificial](#declaración-de-uso-de-inteligencia-artificial)
+8. [Octava clase: Procesamiento digital de señales](#8-octava-clase-procesamiento-digital-de-señales)
+9. [Novena clase: Manejo de pantallas LCD en ESP32](#9-novena-clase-manejo-de-pantallas-lcd-en-esp32)
+10. [Historial de versiones](#historial-de-versiones)
+11. [Declaración de uso de inteligencia artificial](#declaración-de-uso-de-inteligencia-artificial)
 
 ---
 
@@ -523,21 +526,475 @@ Cuando hay una interrupción:
 
 - La CPU se va a la SRAM y lee la IRAM, que contiene las instrucciones.
 
+
 ---
 
-25/11/2026
-**Decibelio**
-compara algo con algo dentro de una misma magnitud
+# 8. Octava clase: Procesamiento digital de señales
 
-tres memorias dentro del hd44780 
-CGROM
-Formas de las letras, grabadas de fábrica
+**Fecha:** 24/11/2026
 
-DDRAM
-El código de salida
+## 8.1. ¿Qué es el procesamiento digital de señales?
+
+El procesamiento digital de señales (PDS) transforma variables físicas continuas en secuencias de números que un microcontrolador puede manipular.
+
+### Ventajas del procesamiento digital de señales
+
+| Ventaja | Descripción |
+|---|---|
+| Inmunidad al ruido | Los datos binarios toleran mejor las interferencias electromagnéticas. |
+| Reprogramabilidad | Los filtros se pueden actualizar mediante código, sin cambiar el hardware. |
+| Precisión estable | Presenta menos deriva térmica y por envejecimiento que un circuito analógico. |
+
+**Ejemplo:** Un osciloscopio digital muestrea, digitaliza y representa una señal.
+
+## 8.2. Cadena de digitalización (ADC)
+
+La conversión de una señal analógica a digital comprende cuatro etapas:
+
+| Etapa | Funcionamiento | Ejemplo en el ESP32 |
+|---|---|---|
+| Sensor | Captura una magnitud física y la convierte en un voltaje continuo. | Potenciómetro o LM35. |
+| Muestreo | Toma valores de la señal cada cierto intervalo de tiempo. | `analogRead()` cada 1 ms equivale a una frecuencia de muestreo de 1 kHz. |
+| Cuantificación | Redondea el voltaje al nivel de amplitud más cercano. | ADC de 12 bits: 4096 niveles. |
+| Codificación | Representa cada nivel mediante un número binario. | 1.65 V → 2048 → `100000000000`. |
+
+## 8.3. Muestreo y cuantificación
+
+| Proceso | ¿Qué discretiza? | Descripción |
+|---|---|---|
+| Muestreo | El tiempo | Guarda un valor de la señal cada intervalo `Ts`. |
+| Cuantificación | La amplitud | Redondea cada muestra a uno de los niveles disponibles. |
+
+- La señal analógica es continua.
+- La señal muestreada contiene valores tomados en instantes determinados.
+- La señal cuantificada utiliza niveles de amplitud definidos.
+- Al aumentar la cantidad de muestras y los bits de resolución, la representación digital puede aproximarse mejor a la señal original.
+
+### Frecuencia de muestreo
+
+La frecuencia de muestreo indica cuántas muestras se toman por segundo.
+
+```text
+fs = 1 / Ts
+```
+
+Donde:
+
+- `fs`: frecuencia de muestreo, en muestras por segundo o Hz.
+- `Ts`: período de muestreo, en segundos.
+
+**Ejemplo registrado:** Si se ejecuta `analogRead()` cada 1 ms, entonces `fs = 1 kHz`.
+
+## 8.4. Resolución del ADC
+
+La resolución indica la cantidad de niveles que puede representar el convertidor analógico-digital.
+
+Para un ADC de `n` bits:
+
+```text
+Niveles = 2^n
+```
+
+En el ESP32, con 12 bits:
+
+```text
+2^12 = 4096 niveles
+```
+
+La presentación utiliza como referencia un rango nominal de 0 a 3.3 V:
+
+| Lectura ADC | Voltaje aproximado |
+|---|---|
+| 0 | 0 V |
+| 4095 | 3.3 V |
+
+### Tamaño del escalón
+
+La fórmula indicada para calcular el tamaño de cada escalón es:
+
+```text
+LSB = Vref / (2^n - 1)
+```
+
+Donde:
+
+- `LSB`: tamaño del escalón o resolución en voltios.
+- `Vref`: voltaje de referencia.
+- `n`: cantidad de bits del ADC.
+
+Para 12 bits y `Vref = 3.3 V`:
+
+```text
+LSB = 3.3 / 4095 ≈ 0.000806 V
+LSB ≈ 0.8 mV
+```
+
+### Comparación del tamaño del escalón
+
+| Resolución | Tamaño aproximado del escalón con Vref = 3.3 V |
+|---|---:|
+| 8 bits | 12.9 mV |
+| 10 bits | 3.2 mV |
+| 12 bits (ESP32) | 0.8 mV |
+| 16 bits | 0.05 mV |
+
+**Observación:** Más bits representan más niveles y permiten una resolución teórica mayor. Sin embargo, el ruido y la no linealidad del ADC limitan la precisión efectiva.
+
+## 8.5. Teorema de muestreo de Nyquist
+
+La frecuencia de muestreo debe ser superior al doble de la frecuencia máxima presente en la señal:
+
+```text
+fs > 2 * fmax
+```
+
+Donde:
+
+- `fs`: frecuencia de muestreo.
+- `fmax`: frecuencia máxima de la señal.
+
+### Aliasing
+
+El aliasing ocurre cuando la frecuencia de muestreo es insuficiente. Una señal de frecuencia alta puede representarse como si tuviera una frecuencia más baja, generando una lectura falsa que no se puede corregir después de realizar el muestreo.
+
+**Ejemplo de la presentación:**
+
+- Frecuencia de la señal real: 9 Hz.
+- Frecuencia de muestreo: 10 Hz.
+- Frecuencia mínima requerida según Nyquist: superior a 18 Hz.
+- Resultado: se produce aliasing y puede observarse una falsa señal de 1 Hz.
+
+### Solución
+
+Utilizar un filtro anti-aliasing, como un filtro RC pasa-bajos, antes de ingresar la señal al ADC.
+
+## 8.6. Filtrado digital
+
+El filtrado digital permite reducir el ruido presente en las muestras de una señal.
+
+| Tipo de filtro | Característica |
+|---|---|
+| FIR | La salida se calcula a partir de las muestras actuales y anteriores de la entrada. |
+| IIR | La salida también utiliza salidas anteriores del propio filtro. |
+
+### Filtro de promedio móvil
+
+Es un filtro FIR sencillo que calcula el promedio de las últimas `N` muestras.
+
+```text
+y[n] = (1/N) * Σ x[n-k]
+       k = 0 ... N-1
+```
+
+Donde:
+
+- `y[n]`: salida filtrada.
+- `x[n-k]`: muestras de entrada.
+- `N`: cantidad de muestras utilizadas para calcular el promedio.
+
+**Ventajas:**
+
+- Es fácil de programar.
+- Reduce el ruido de alta frecuencia.
+
+**Desventaja:**
+
+- Introduce un retardo. Cuanto mayor sea `N`, más lento será el seguimiento de los cambios de la señal.
+
+## 8.7. Convolución discreta
+
+La convolución discreta es una operación matemática utilizada en el filtrado digital. Cada valor de salida se obtiene sumando las muestras de entrada multiplicadas por los coeficientes del filtro.
+
+## 8.8. ADC del ESP32
+
+La presentación resume las características generales del ADC del ESP32 de la siguiente manera:
+
+| Característica | Descripción |
+|---|---|
+| Convertidores | 2 ADC. |
+| Canales | 18 canales en total, según la presentación. |
+| Resolución | 12 bits. |
+| Rango nominal indicado | De 0 a 3.3 V. |
+
+### Atenuación y rango nominal de entrada
+
+| Atenuación | Rango nominal de entrada |
+|---|---|
+| 0 dB | Aproximadamente 0 – 1.1 V |
+| 2.5 dB | Aproximadamente 0 – 1.5 V |
+| 6 dB | Aproximadamente 0 – 2.2 V |
+| 11 dB (por defecto) | Aproximadamente 0 – 3.3 V |
+
+**Importante:** Nunca se debe aplicar más de 3.3 V a un pin del ESP32.
+
+### ADC1 y ADC2
+
+| Convertidor | Canales y pines indicados | Consideración |
+|---|---|---|
+| ADC1 | 8 canales, GPIO 32 al GPIO 39. | Funciona incluso cuando el Wi-Fi está activo. |
+| ADC2 | 10 canales. | Se bloquea cuando el Wi-Fi está encendido; utilizarlo sin Wi-Fi. |
+
+**Observación:** La presentación recomienda ADC1 cuando el proyecto utiliza Wi-Fi. También señala que los rangos son nominales y que la respuesta del ADC no es perfectamente lineal en los extremos.
+
+---
+
+# 9. Novena clase: Manejo de pantallas LCD en ESP32
+
+**Fecha:** 25/11/2026
+
+## 9.1. ¿Qué es una pantalla LCD?
+
+LCD significa *Liquid Crystal Display* o pantalla de cristal líquido.
+
+- El cristal líquido no emite luz por sí mismo; permite bloquear o dejar pasar la luz de una retroiluminación LED.
+- Las pantallas LCD alfanuméricas muestran texto y números, no gráficos.
+- Tienen bajo consumo y son económicas.
+- Se utilizan en termostatos, balanzas, multímetros y paneles de control.
+- Con el ESP32 permiten visualizar valores medidos sin necesitar una computadora.
+
+### Formatos comunes
+
+| Formato | Capacidad |
+|---|---|
+| 16 × 2 | 16 columnas y 2 filas: 32 caracteres. |
+| 20 × 4 | 20 columnas y 4 filas: 80 caracteres. |
+
+## 9.2. Controlador HD44780 y memorias
+
+Muchas pantallas LCD alfanuméricas utilizan el controlador HD44780. Cada carácter se representa mediante una matriz de 5 columnas por 8 filas de píxeles.
+
+### Memorias del controlador
+
+| Memoria | Función |
+|---|---|
+| DDRAM | Guarda el texto que se muestra en la pantalla. La presentación indica una capacidad de 80 bytes. |
+| CGROM | Contiene los caracteres de fábrica, como los caracteres ASCII y otros símbolos. |
+| CGRAM | Permite crear y almacenar hasta 8 caracteres personalizados. |
+
+**Dato de clase:** La CGROM contiene las formas de las letras grabadas de fábrica, mientras que la DDRAM guarda el contenido que se presenta en la pantalla.
+
+### Características adicionales
+
+- La lógica de la pantalla trabaja a 5 V.
+- El contraste se ajusta mediante un potenciómetro.
+- La función `createChar()` permite definir caracteres personalizados en la CGRAM.
+
+## 9.3. Pines de una pantalla LCD
+
+Una pantalla LCD 16 × 2 convencional tiene 16 pines:
+
+| Pin | Nombre | Conexión o función |
+|---|---|---|
+| 1 | VSS | GND o tierra. |
+| 2 | VDD | +5 V, alimentación de la lógica. |
+| 3 | V0 | Potenciómetro para ajustar el contraste. |
+| 4 | RS | GPIO; selecciona comando o dato. |
+| 5 | RW | GND para trabajar normalmente en modo escritura. |
+| 6 | E | GPIO; habilita la escritura (Enable). |
+| 7–14 | D0–D7 | Bus de datos de 4 u 8 bits. |
+| 15 | A | Ánodo de la retroiluminación LED; +5 V. |
+| 16 | K | Cátodo de la retroiluminación LED; GND. |
+
+### Modo paralelo de 4 bits
+
+En el modo paralelo de 4 bits se utilizan las señales RS, E y D4–D7. En total se requieren 6 GPIO del ESP32.
+
+## 9.4. Conexión paralela frente a módulo I2C
+
+| Característica | Modo paralelo | Adaptador I2C (PCF8574) |
+|---|---|---|
+| Pines de datos del ESP32 | De 6 a 10 GPIO, según el modo. | 2 GPIO. |
+| Conexión | Más compleja. | Más sencilla. |
+| Contraste | Requiere potenciómetro externo. | Incluye trimmer de contraste. |
+| Retroiluminación | Depende del montaje. | Incluye jumper para la luz. |
+| Bus compartido | No corresponde al bus I2C. | Puede compartir el bus I2C con otros sensores. |
+
+El adaptador I2C permite controlar la pantalla utilizando dos líneas de comunicación: SDA y SCL.
+
+## 9.5. Módulo I2C (PCF8574)
+
+El PCF8574 convierte la comunicación de dos hilos I2C en ocho salidas paralelas que controlan la pantalla LCD.
+
+### Elementos del módulo
+
+| Elemento | Función |
+|---|---|
+| Chip PCF8574 | Convierte las señales I2C en salidas paralelas para el LCD. |
+| Dirección I2C | Generalmente `0x27` o `0x3F`, según el módulo. |
+| Trimmer | Permite ajustar el contraste de la pantalla. |
+| Jumper de luz | Al estar conectado, activa la retroiluminación. |
+
+**Importante:** Si la pantalla no responde, se debe comprobar su dirección con un escáner I2C.
+
+## 9.6. Conexión I2C entre ESP32 y LCD
+
+La conexión de ejemplo utiliza cuatro cables:
+
+| ESP32 DevKit | Módulo I2C LCD | Función |
+|---|---|---|
+| GND | GND | Tierra común. |
+| VIN (5 V) | VCC | Alimentación de 5 V. |
+| GPIO 21 | SDA | Línea de datos. |
+| GPIO 22 | SCL | Línea de reloj. |
+
+**Consideraciones:**
+
+- Conectar VCC al pin VIN/5V, no al pin 3V3, según el esquema de la presentación.
+- El ESP32 trabaja con niveles lógicos de 3.3 V y el módulo se alimenta a 5 V.
+- Si existen problemas de compatibilidad de niveles, puede utilizarse un convertidor de nivel lógico.
+
+## 9.7. Pasos para poner en funcionamiento la pantalla
+
+1. **Instalar la librería:** En Arduino IDE, abrir el Gestor de bibliotecas y buscar `LiquidCrystal I2C` (Frank de Brabander).
+2. **Conectar los cuatro cables:** GND, VIN/5V, GPIO 21 (SDA) y GPIO 22 (SCL).
+3. **Escanear la dirección:** Cargar un escáner I2C y comprobar si el módulo responde en `0x27` o `0x3F`.
+4. **Cargar el código:** Subir el programa y ajustar el trimmer si no se visualizan los caracteres.
+
+El escáner I2C recorre las direcciones disponibles y permite identificar cuáles dispositivos responden en el bus.
+
+## 9.8. Funciones principales de LiquidCrystal_I2C
+
+| Función | ¿Qué hace? |
+|---|---|
+| `LiquidCrystal_I2C lcd(0x27, 16, 2);` | Crea el objeto indicando dirección I2C, columnas y filas. |
+| `lcd.init();` | Inicializa la pantalla. |
+| `lcd.backlight();` | Enciende la retroiluminación. |
+| `lcd.setCursor(col, fila);` | Ubica el cursor. Los índices empiezan en 0. |
+| `lcd.print(valor);` | Escribe texto o números. |
+| `lcd.clear();` | Borra todo el contenido de la pantalla. |
+
+**Ejemplo:** `lcd.setCursor(11, 0)` ubica el cursor en la columna 12 de la primera fila.
+
+**Observación:** Cuando se actualiza un número y el nuevo valor tiene menos dígitos, pueden quedar caracteres anteriores. Para evitarlo, se escriben espacios antes de imprimir el nuevo valor.
+
+## 9.9. Código de ejemplo: configuración de la pantalla
+
+```cpp
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+const int PIN_ADC = 34;   // ADC1, solo entrada
+const int N = 10;         // Tamaño del promedio
+int buf[N] = {0};
+int idx = 0;
+long suma = 0;
+
+void setup() {
+  Wire.begin(21, 22);     // SDA, SCL
+  lcd.init();
+  lcd.backlight();
+
+  lcd.setCursor(0, 0);
+  lcd.print("Senal ADC:");
+}
+```
+
+### Explicación
+
+- `Wire.h` permite utilizar la comunicación I2C.
+- `LiquidCrystal_I2C.h` proporciona las funciones para controlar la pantalla.
+- El objeto `lcd` se configura con la dirección `0x27`, 16 columnas y 2 filas.
+- El arreglo `buf` almacena las últimas `N` lecturas.
+- En la primera fila se muestra el título `Senal ADC:`.
+
+## 9.10. Código de ejemplo: lectura, promedio móvil y visualización
+
+```cpp
+void loop() {
+  suma -= buf[idx];
+  buf[idx] = analogRead(PIN_ADC);
+  suma += buf[idx];
+  idx = (idx + 1) % N;
+
+  int prom = suma / N;
+  float volt = prom * 3.3 / 4095.0;
+
+  lcd.setCursor(11, 0);
+  lcd.print("     ");   // Borra restos del valor anterior
+  lcd.setCursor(11, 0);
+  lcd.print(prom);
+
+  lcd.setCursor(0, 1);
+  lcd.print("V: ");
+  lcd.print(volt, 2);
+  lcd.print(" V   ");
+
+  delay(100);
+}
+```
+
+### Explicación del funcionamiento
+
+1. Se resta de la suma la lectura más antigua del arreglo.
+2. Se toma una nueva lectura del ADC mediante `analogRead(PIN_ADC)`.
+3. Se suma la nueva lectura y se actualiza la posición del arreglo.
+4. Se calcula el promedio de las últimas `N` muestras.
+5. Se convierte el valor promedio a voltios mediante la fórmula:
+
+```text
+Voltaje = valor ADC * 3.3 / 4095
+```
+
+6. Se muestra el promedio en la primera fila y el voltaje en la segunda.
+7. La pantalla se actualiza cada 100 ms.
+
+## 9.11. Proyecto integrador: monitor de señal
+
+El proyecto integra la lectura de una señal analógica y su visualización en una pantalla LCD.
+
+### Secuencia de funcionamiento
+
+```text
+Sensor (0 a 3.3 V)
+        |
+        v
+ADC del ESP32 (GPIO 34)
+        |
+        v
+Promedio móvil
+        |
+        v
+Pantalla LCD I2C (0x27)
+```
+
+### Salida esperada
+
+Cuando el potenciómetro se encuentra aproximadamente a la mitad, la presentación muestra como ejemplo:
+
+```text
+Senal ADC: 2048
+V: 1.65 V
+```
+
+## 9.12. Problemas comunes y soluciones
+
+| Problema | Posible solución |
+|---|---|
+| Se ven cuadros negros. | Ajustar el trimmer de contraste. |
+| La pantalla está en blanco. | Probar la dirección `0x3F` o utilizar un escáner I2C. |
+| Aparecen caracteres raros o no se muestra nada. | Revisar SDA, SCL, GND común y alimentación de 5 V. |
+| Las lecturas cambian demasiado. | Utilizar promedio móvil, un capacitor de 100 nF y ADC1 si se utiliza Wi-Fi. |
+
+---
+
+# Historial de versiones
+
+Este historial permite identificar los cambios realizados en los apuntes. Las versiones se registran de forma incremental y cada modificación importante debe quedar acompañada de su fecha.
+
+| Versión | Fecha | Cambios |
+|---|---|---|
+| `v1.0.0` | Versión inicial | Apuntes de las primeras siete clases de la Unidad 1. |
+| `v1.1.0` | 24/11/2026 | Se incorporó la clase de procesamiento digital de señales: digitalización, ADC, muestreo, cuantificación, Nyquist y filtrado digital. |
+| `v1.2.0` | 25/11/2026 | Se incorporó la clase de manejo de pantallas LCD en ESP32: HD44780, memorias, conexión I2C, librería y proyecto monitor de señal. |
 
 ---
 
 # Declaración de uso de inteligencia artificial
 
 Se utilizó inteligencia artificial como herramienta de apoyo para organizar, estructurar y dar formato a los apuntes recopilados durante las clases de la asignatura de Sistemas Digitales. Su utilización se limitó a mejorar la presentación de la información mediante encabezados, tablas y organización del contenido, conservando la información original registrada en clase.
+
+
+---
+
